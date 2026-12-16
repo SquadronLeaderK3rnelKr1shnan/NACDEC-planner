@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S-ARM Mindmap</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<style>
+  [v-cloak]{display:none}
+  body{background:#f6f7f9}
+  .stage{height:calc(100vh - 112px);overflow:auto;background:#fff;
+    background-image:radial-gradient(#dee2e6 1px,transparent 1px);background-size:24px 24px}
+  .side{width:320px;height:calc(100vh - 112px);overflow:auto;background:#fff;border-left:1px solid #dee2e6}
+  .node{cursor:grab} .node text{pointer-events:none;font:13px system-ui,sans-serif}
+  .gate{position:fixed;inset:0;background:rgba(33,37,41,.6);display:flex;align-items:center;justify-content:center;z-index:10}
+  @media(max-width:768px){.side{width:100%;position:fixed;bottom:0;height:45vh;z-index:5}}
+</style>
+</head>
+<body>
+<div id="app" v-cloak>
+
+  <div v-if="!me" class="gate">
+    <form class="card p-4" style="width:320px" @submit.prevent="enter">
+      <h5 class="mb-3">Enter your name</h5>
+      <input class="form-control mb-3" v-model="nameInput" placeholder="Your name" maxlength="80" autofocus>
+      <button class="btn btn-primary" :disabled="!nameInput.trim()">Join workspace</button>
+    </form>
+  </div>
+
+  <nav class="navbar bg-white border-bottom px-3 gap-2">
+    <span class="fw-semibold">S-ARM Mindmap</span>
+    <ul class="nav nav-pills me-auto">
+      <li class="nav-item" v-for="t in tabs" :key="t.key">
+        <a href="#" class="nav-link py-1" :class="{active: tab===t.key}" @click.prevent="setTab(t.key)">{{t.label}}</a>
+      </li>
+    </ul>
+    <button class="btn btn-sm btn-outline-secondary" @click="copyLink">{{copied ? 'Link copied' : 'Copy share link'}}</button>
+    <button class="btn btn-sm" :class="teamOpen ? 'btn-secondary' : 'btn-outline-secondary'" @click="teamOpen=!teamOpen">Team</button>
+    <span class="small text-muted" v-if="me">{{me.name}}</span>
+  </nav>
+
+  <div class="px-3 py-2 d-flex gap-2 align-items-center bg-white border-bottom">
+    <button class="btn btn-sm btn-primary" @click="addNode(null)">Add node</button>
+    <button class="btn btn-sm btn-outline-primary" :disabled="!selected" @click="addNode(selected)">Add child</button>
+    <button class="btn btn-sm" :class="linkFrom ? 'btn-warning' : 'btn-outline-secondary'" :disabled="!selected" @click="linkFrom = linkFrom ? null : selId">
+      {{linkFrom ? 'Click target node...' : 'Link to node'}}</button>
+    <span class="small text-muted ms-2" v-if="!nodes.length">This tab is empty. Add a node to start.</span>
+  </div>
+
+  <div class="d-flex">
+    <div class="stage flex-grow-1">
+      <svg :width="W" :height="H">
+        <line v-for="n in children" :key="'p'+n.id" :x1="cx(byId[n.parent_id])" :y1="cy(byId[n.parent_id])"
+              :x2="cx(n)" :y2="cy(n)" stroke="#868e96" stroke-width="1.5"/>
+        <line v-for="l in links" :key="'l'+l.id" :x1="cx(byId[l.source_id])" :y1="cy(byId[l.source_id])"
+              :x2="cx(byId[l.target_id])" :y2="cy(byId[l.target_id])" stroke="#e8590c" stroke-width="1.5" stroke-dasharray="6 4"/>
+        <g v-for="n in nodes" :key="n.id" class="node" :transform="`translate(${n.x},${n.y})`" @pointerdown.prevent="down($event,n)">
+          <rect :width="NW" :height="NH" rx="8" :fill="n.color" :stroke="stroke(n)" :stroke-width="n.id===selId ? 3 : 1.5"/>
+          <text x="10" :y="n.tab==='assignments' ? 20 : 28">{{short(n.title)}}</text>
+          <text v-if="n.tab==='assignments'" x="10" y="37" fill="#495057" style="font-size:11px">{{n.status}}{{n.assignee ? ' - ' + n.assignee : ''}}</text>
+        </g>
+      </svg>
+    </div>
+
+    <aside class="side p-3">
+      <!-- Team panel -->
+      <div v-if="teamOpen">
+        <h6>Team</h6>
+        <p class="small text-muted">Edit any name. Pick your own departments.</p>
+        <div v-for="m in members" :key="m.id" class="mb-3">
+          <input class="form-control form-control-sm mb-1" v-model="m.name" @change="renameMember(m)">
+          <span v-for="d in depts" :key="d.id" class="badge me-1 mb-1 border"
+                :style="m.department_ids.includes(d.id) ? {background:d.color,color:'#fff',borderColor:d.color} : {background:'#fff',color:'#495057'}"
+                :role="me && m.id===me.id ? 'button' : null" :class="{'opacity-50': !me || m.id!==me.id}"
+                @click="toggleDept(m,d)">{{d.name}}</span>
+        </div>
+        <form class="input-group input-group-sm mt-3" @submit.prevent="addDept">
+          <input class="form-control" v-model="newDept" placeholder="New department">
+          <button class="btn btn-outline-secondary">Add</button>
+        </form>
+      </div>
+
+      <!-- Node editor -->
+      <div v-else-if="selected">
+        <label class="form-label small mb-0">Title</label>
+        <input class="form-control form-control-sm mb-2" v-model="selected.title" @change="patch(selected,['title'])">
+        <label class="form-label small mb-0">Description</label>
+        <textarea class="form-control form-control-sm mb-2" rows="5" v-model="selected.description" @change="patch(selected,['description'])"></textarea>
+        <label class="form-label small mb-0">Color</label>
+        <input type="color" class="form-control form-control-color mb-2" v-model="selected.color" @change="patch(selected,['color'])">
+        <template v-if="selected.tab==='assignments'">
+          <label class="form-label small mb-0">Department</label>
+          <select class="form-select form-select-sm mb-2" v-model="selected.department_id" @change="patch(selected,['department_id'])">
+            <option :value="null">None</option>
+            <option v-for="d in depts" :key="d.id" :value="d.id">{{d.name}}</option>
+          </select>
+          <label class="form-label small mb-0">Assignee</label>
+          <input class="form-control form-control-sm mb-2" list="names" v-model="selected.assignee" @change="patch(selected,['assignee'])" placeholder="Type or pick a name">
+          <datalist id="names"><option v-for="m in members" :key="m.id" :value="m.name"></option></datalist>
+          <label class="form-label small mb-0">Status</label>
+          <select class="form-select form-select-sm mb-2" v-model="selected.status" @change="patch(selected,['status'])">
+            <option>todo</option><option>doing</option><option>done</option>
+          </select>
+        </template>
+        <div class="small fw-semibold mt-3" v-if="selLinks.length">Links</div>
+        <div v-for="l in selLinks" :key="l.id" class="d-flex justify-content-between small mb-1">
+          <span>{{short(byId[l.source_id===selId ? l.target_id : l.source_id].title)}}</span>
+          <a href="#" class="text-danger" @click.prevent="removeLink(l)">remove</a>
+        </div>
+        <button class="btn btn-sm btn-outline-danger mt-3" @click="removeNode(selected)">Delete node</button>
+      </div>
+
+      <p v-else class="small text-muted">Click a node to edit it. Drag a node to move it.</p>
+    </aside>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/vue@3.4.27/dist/vue.global.prod.js"></script>
+<script>
+const { createApp } = Vue;
+const NW = 190, NH = 46;
+
+async function api(method, url, body) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' },
+                                 body: body ? JSON.stringify(body) : undefined });
+  if (!res.ok) { alert((await res.json().catch(() => ({}))).error || 'Request failed'); throw new Error(url); }
+  return res.status === 204 ? null : res.json();
+}
+
+createApp({
+  data() {
+    return {
+      NW, NH,
+      tabs: [{key:'sections',label:'Competition Sections'},{key:'lookups',label:'Quick Lookups'},{key:'assignments',label:'Team Assignments'}],
+      tab: 'sections', nodes: [], links: [], members: [], depts: [],
+      me: JSON.parse(localStorage.getItem('sarm_me') || 'null'), nameInput: '',
+      selId: null, linkFrom: null, drag: null, teamOpen: false, newDept: '', copied: false,
+    };
+  },
+  computed: {
+    byId() { return Object.fromEntries(this.nodes.map(n => [n.id, n])); },
+    children() { return this.nodes.filter(n => n.parent_id && this.byId[n.parent_id]); },
+    selected() { return this.byId[this.selId] || null; },
+    selLinks() { return this.links.filter(l => l.source_id === this.selId || l.target_id === this.selId); },
+    W() { return Math.max(1200, ...this.nodes.map(n => n.x + NW + 80)); },
+    H() { return Math.max(700, ...this.nodes.map(n => n.y + NH + 80)); },
+    deptById() { return Object.fromEntries(this.depts.map(d => [d.id, d])); },
+  },
+  methods: {
+    cx: n => n.x + NW / 2, cy: n => n.y + NH / 2,
+    short: s => s.length > 26 ? s.slice(0, 25) + '...' : s,
+    stroke(n) { return n.department_id && this.deptById[n.department_id] ? this.deptById[n.department_id].color : '#adb5bd'; },
+    async load() {
+      const [data, members, depts] = await Promise.all([
+        api('GET', '/api/nodes?tab=' + this.tab), api('GET', '/api/members'), api('GET', '/api/departments')]);
+      this.nodes = data.nodes; this.links = data.links; this.members = members; this.depts = depts;
+      if (!this.byId[this.selId]) this.selId = null;
+    },
+    setTab(t) { this.tab = t; this.selId = null; this.linkFrom = null; this.load(); },
+    async enter() {
+      const m = await api('POST', '/api/members', { name: this.nameInput });
+      localStorage.setItem('sarm_me', JSON.stringify(m)); this.me = m; this.load();
+    },
+    async addNode(parent) {
+      const sibs = parent ? this.nodes.filter(n => n.parent_id === parent.id).length : this.nodes.length;
+      const n = await api('POST', '/api/nodes', {
+        tab: this.tab, title: 'New node', color: parent ? parent.color : '#e7f1ff',
+        parent_id: parent ? parent.id : null, department_id: parent ? parent.department_id : null,
+        x: parent ? parent.x + 250 : 60, y: parent ? parent.y + sibs * 64 : 40 + sibs * 64 });
+      this.nodes.push(n); this.selId = n.id; this.teamOpen = false;
+    },
+    async patch(n, keys) {
+      const body = {}; keys.forEach(k => body[k] = n[k]);
+      await api('PATCH', '/api/nodes/' + n.id, body);
+    },
+    async removeNode(n) {
+      if (!confirm('Delete "' + n.title + '"?')) return;
+      await api('DELETE', '/api/nodes/' + n.id); this.selId = null; this.load();
+    },
+    async removeLink(l) { await api('DELETE', '/api/links/' + l.id); this.load(); },
+    async down(e, n) {
+      if (this.linkFrom && this.linkFrom !== n.id) {
+        await api('POST', '/api/links', { source_id: this.linkFrom, target_id: n.id });
+        this.linkFrom = null; return this.load();
+      }
+      this.selId = n.id; this.teamOpen = false;
+      const r = e.currentTarget.ownerSVGElement.getBoundingClientRect();
+      this.drag = { n, dx: e.clientX - r.left - n.x, dy: e.clientY - r.top - n.y, r, moved: false };
+    },
+    move(e) {
+      const d = this.drag; if (!d) return;
+      const x = e.clientX - d.r.left - d.dx, y = e.clientY - d.r.top - d.dy;
+      if (Math.abs(x - d.n.x) + Math.abs(y - d.n.y) > 3) d.moved = true;
+      if (d.moved) { d.n.x = Math.max(0, Math.round(x)); d.n.y = Math.max(0, Math.round(y)); }
+    },
+    async up() {
+      const d = this.drag; this.drag = null;
+      if (d && d.moved) await this.patch(d.n, ['x', 'y']);
+    },
+    async renameMember(m) {
+      const r = await api('PATCH', '/api/members/' + m.id, { name: m.name });
+      if (this.me && this.me.id === m.id) { this.me = { id: m.id, name: r.name }; localStorage.setItem('sarm_me', JSON.stringify(this.me)); }
+    },
+    async toggleDept(m, d) {
+      if (!this.me || m.id !== this.me.id) return;
+      const ids = m.department_ids.includes(d.id) ? m.department_ids.filter(i => i !== d.id) : [...m.department_ids, d.id];
+      m.department_ids = (await api('PUT', `/api/members/${m.id}/departments`, { department_ids: ids })).department_ids;
+    },
+    async addDept() {
+      if (!this.newDept.trim()) return;
+      await api('POST', '/api/departments', { name: this.newDept, color: '#6c757d' });
+      this.newDept = ''; this.load();
+    },
+    copyLink() {
+      navigator.clipboard.writeText(location.href); this.copied = true; setTimeout(() => this.copied = false, 1500);
+    },
+  },
+  async mounted() {
+    window.addEventListener('pointermove', this.move);
+    window.addEventListener('pointerup', this.up);
+    // If saved member was lost (fresh DB), ask for the name again.
+    await this.load();
+    if (this.me && !this.members.some(m => m.id === this.me.id)) { this.me = null; localStorage.removeItem('sarm_me'); }
+    setInterval(() => {
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (!this.drag && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) this.load();
+    }, 10000);
+  },
+}).mount('#app');
+</script>
+</body>
+</html>
