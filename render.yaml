@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: sarm-mission-hub
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.6
+      - key: CACHE_TTL
+        value: "300"
+      # Optional: attach a Render Key Value (Redis) or Postgres instance and set REDIS_URL / DATABASE_URL
