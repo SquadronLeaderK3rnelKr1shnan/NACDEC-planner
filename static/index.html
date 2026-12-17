@@ -1,232 +1,779 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>S-ARM Mindmap</title>
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<style>
-  [v-cloak]{display:none}
-  body{background:#f6f7f9}
-  .stage{height:calc(100vh - 112px);overflow:auto;background:#fff;
-    background-image:radial-gradient(#dee2e6 1px,transparent 1px);background-size:24px 24px}
-  .side{width:320px;height:calc(100vh - 112px);overflow:auto;background:#fff;border-left:1px solid #dee2e6}
-  .node{cursor:grab} .node text{pointer-events:none;font:13px system-ui,sans-serif}
-  .gate{position:fixed;inset:0;background:rgba(33,37,41,.6);display:flex;align-items:center;justify-content:center;z-index:10}
-  @media(max-width:768px){.side{width:100%;position:fixed;bottom:0;height:45vh;z-index:5}}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>S-ARM Mission Hub · NACDeC-X</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="/static/css/app.css" rel="stylesheet">
 </head>
 <body>
 <div id="app" v-cloak>
 
-  <div v-if="!me" class="gate">
-    <form class="card p-4" style="width:320px" @submit.prevent="enter">
-      <h5 class="mb-3">Enter your name</h5>
-      <input class="form-control mb-3" v-model="nameInput" placeholder="Your name" maxlength="80" autofocus>
-      <button class="btn btn-primary" :disabled="!nameInput.trim()">Join workspace</button>
-    </form>
-  </div>
+  <!-- Passwordless 5-Member Entry Gate -->
+  <div v-if="!me" class="gate-backdrop">
+    <div class="gate-card">
+      <div class="d-flex align-items-center gap-2 mb-2">
+        <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-1 fw-semibold">NACDeC-X</span>
+        <span class="small text-muted">S-ARM Mission Hub</span>
+      </div>
+      <h4 class="fw-bold mb-1">Team Workspace Entry</h4>
+      <p class="text-muted small mb-3">Passwordless access for the 5-member S-ARM engineering team. Pick or type your name.</p>
 
-  <nav class="navbar bg-white border-bottom px-3 gap-2">
-    <span class="fw-semibold">S-ARM Mindmap</span>
-    <ul class="nav nav-pills me-auto">
-      <li class="nav-item" v-for="t in tabs" :key="t.key">
-        <a href="#" class="nav-link py-1" :class="{active: tab===t.key}" @click.prevent="setTab(t.key)">{{t.label}}</a>
-      </li>
-    </ul>
-    <button class="btn btn-sm btn-outline-secondary" @click="copyLink">{{copied ? 'Link copied' : 'Copy share link'}}</button>
-    <button class="btn btn-sm" :class="teamOpen ? 'btn-secondary' : 'btn-outline-secondary'" @click="teamOpen=!teamOpen">Team</button>
-    <span class="small text-muted" v-if="me">{{me.name}}</span>
-  </nav>
+      <form @submit.prevent="enterWorkspace()" class="mb-3">
+        <div class="input-group">
+          <input class="form-control" v-model="loginName" placeholder="Type your name (e.g. Pranav)" autofocus>
+          <button class="btn btn-primary px-3">Enter</button>
+        </div>
+        <div v-if="loginError" class="text-danger small mt-1">{{ loginError }}</div>
+      </form>
 
-  <div class="px-3 py-2 d-flex gap-2 align-items-center bg-white border-bottom">
-    <button class="btn btn-sm btn-primary" @click="addNode(null)">Add node</button>
-    <button class="btn btn-sm btn-outline-primary" :disabled="!selected" @click="addNode(selected)">Add child</button>
-    <button class="btn btn-sm" :class="linkFrom ? 'btn-warning' : 'btn-outline-secondary'" :disabled="!selected" @click="linkFrom = linkFrom ? null : selId">
-      {{linkFrom ? 'Click target node...' : 'Link to node'}}</button>
-    <span class="small text-muted ms-2" v-if="!nodes.length">This tab is empty. Add a node to start.</span>
-  </div>
-
-  <div class="d-flex">
-    <div class="stage flex-grow-1">
-      <svg :width="W" :height="H">
-        <line v-for="n in children" :key="'p'+n.id" :x1="cx(byId[n.parent_id])" :y1="cy(byId[n.parent_id])"
-              :x2="cx(n)" :y2="cy(n)" stroke="#868e96" stroke-width="1.5"/>
-        <line v-for="l in links" :key="'l'+l.id" :x1="cx(byId[l.source_id])" :y1="cy(byId[l.source_id])"
-              :x2="cx(byId[l.target_id])" :y2="cy(byId[l.target_id])" stroke="#e8590c" stroke-width="1.5" stroke-dasharray="6 4"/>
-        <g v-for="n in nodes" :key="n.id" class="node" :transform="`translate(${n.x},${n.y})`" @pointerdown.prevent="down($event,n)">
-          <rect :width="NW" :height="NH" rx="8" :fill="n.color" :stroke="stroke(n)" :stroke-width="n.id===selId ? 3 : 1.5"/>
-          <text x="10" :y="n.tab==='assignments' ? 20 : 28">{{short(n.title)}}</text>
-          <text v-if="n.tab==='assignments'" x="10" y="37" fill="#495057" style="font-size:11px">{{n.status}}{{n.assignee ? ' - ' + n.assignee : ''}}</text>
-        </g>
-      </svg>
+      <div class="small text-muted fw-semibold mb-2">QUICK SELECT</div>
+      <div class="row g-2">
+        <div class="col-6" v-for="m in members" :key="m.id">
+          <button type="button" class="member-pill-btn" @click="enterWorkspace(m.name)">
+            <span class="avatar-circle avatar-sm" :style="{ background: m.color }">{{ initial(m.name) }}</span>
+            <div class="overflow-hidden">
+              <div class="fw-semibold small text-truncate">{{ m.name }}</div>
+              <div class="text-muted text-truncate" style="font-size:11px">{{ m.role_title }}</div>
+            </div>
+          </button>
+        </div>
+      </div>
     </div>
-
-    <aside class="side p-3">
-      <!-- Team panel -->
-      <div v-if="teamOpen">
-        <h6>Team</h6>
-        <p class="small text-muted">Edit any name. Pick your own departments.</p>
-        <div v-for="m in members" :key="m.id" class="mb-3">
-          <input class="form-control form-control-sm mb-1" v-model="m.name" @change="renameMember(m)">
-          <span v-for="d in depts" :key="d.id" class="badge me-1 mb-1 border"
-                :style="m.department_ids.includes(d.id) ? {background:d.color,color:'#fff',borderColor:d.color} : {background:'#fff',color:'#495057'}"
-                :role="me && m.id===me.id ? 'button' : null" :class="{'opacity-50': !me || m.id!==me.id}"
-                @click="toggleDept(m,d)">{{d.name}}</span>
-        </div>
-        <form class="input-group input-group-sm mt-3" @submit.prevent="addDept">
-          <input class="form-control" v-model="newDept" placeholder="New department">
-          <button class="btn btn-outline-secondary">Add</button>
-        </form>
-      </div>
-
-      <!-- Node editor -->
-      <div v-else-if="selected">
-        <label class="form-label small mb-0">Title</label>
-        <input class="form-control form-control-sm mb-2" v-model="selected.title" @change="patch(selected,['title'])">
-        <label class="form-label small mb-0">Description</label>
-        <textarea class="form-control form-control-sm mb-2" rows="5" v-model="selected.description" @change="patch(selected,['description'])"></textarea>
-        <label class="form-label small mb-0">Color</label>
-        <input type="color" class="form-control form-control-color mb-2" v-model="selected.color" @change="patch(selected,['color'])">
-        <template v-if="selected.tab==='assignments'">
-          <label class="form-label small mb-0">Department</label>
-          <select class="form-select form-select-sm mb-2" v-model="selected.department_id" @change="patch(selected,['department_id'])">
-            <option :value="null">None</option>
-            <option v-for="d in depts" :key="d.id" :value="d.id">{{d.name}}</option>
-          </select>
-          <label class="form-label small mb-0">Assignee</label>
-          <input class="form-control form-control-sm mb-2" list="names" v-model="selected.assignee" @change="patch(selected,['assignee'])" placeholder="Type or pick a name">
-          <datalist id="names"><option v-for="m in members" :key="m.id" :value="m.name"></option></datalist>
-          <label class="form-label small mb-0">Status</label>
-          <select class="form-select form-select-sm mb-2" v-model="selected.status" @change="patch(selected,['status'])">
-            <option>todo</option><option>doing</option><option>done</option>
-          </select>
-        </template>
-        <div class="small fw-semibold mt-3" v-if="selLinks.length">Links</div>
-        <div v-for="l in selLinks" :key="l.id" class="d-flex justify-content-between small mb-1">
-          <span>{{short(byId[l.source_id===selId ? l.target_id : l.source_id].title)}}</span>
-          <a href="#" class="text-danger" @click.prevent="removeLink(l)">remove</a>
-        </div>
-        <button class="btn btn-sm btn-outline-danger mt-3" @click="removeNode(selected)">Delete node</button>
-      </div>
-
-      <p v-else class="small text-muted">Click a node to edit it. Drag a node to move it.</p>
-    </aside>
   </div>
+
+  <!-- Main Dashboard (AllClub Layout) -->
+  <div class="dashboard" :class="{ collapsed }">
+    <aside class="sidebar" :class="{ collapsed }">
+      <div>
+        <div class="top-section">
+          <div class="logo-section" v-if="!collapsed">
+            <h3>S-ARM</h3>
+            <small>NACDeC-X Command</small>
+          </div>
+          <button class="toggle-btn" @click="collapsed = !collapsed" title="Toggle sidebar">
+            <i class="bi" :class="collapsed ? 'bi-layout-sidebar-inset' : 'bi-layout-sidebar'"></i>
+          </button>
+        </div>
+
+        <p class="menu-title" v-if="!collapsed">WORKSPACE</p>
+        <ul class="nav-list">
+          <li v-for="t in TABS" :key="t.key">
+            <button class="nav-item-link" :class="{ active: activeTab === t.key }" @click="setTab(t.key)">
+              <i class="bi" :class="t.icon"></i>
+              <span v-if="!collapsed">{{ t.label }}</span>
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <div class="profile-box" v-if="me">
+        <div class="avatar-circle" :style="{ background: me.color }">{{ initial(me.name) }}</div>
+        <div class="profile-info overflow-hidden flex-grow-1" v-if="!collapsed">
+          <h6 class="mb-0 fw-semibold text-truncate">{{ me.name }}</h6>
+          <small class="text-muted d-block text-truncate" style="font-size:11px">{{ me.role_title }}</small>
+          <button class="btn btn-link btn-sm p-0 text-danger text-decoration-none" style="font-size:11px" @click="signOut">Switch member</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="page-content">
+      <!-- Header Actions Bar -->
+      <div class="header-actions-bar">
+        <div>
+          <h4 class="fw-bold mb-0">{{ TABS.find(t => t.key === activeTab)?.label }}</h4>
+          <small class="text-muted">Sounding Rocket for Advanced Research in Microgravity</small>
+        </div>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <span class="badge bg-light text-dark border rounded-pill px-3 py-2">
+            <i class="bi bi-geo-alt-fill text-primary me-1"></i> {{ fom.launch_site }}
+          </span>
+          <button class="btn btn-sm btn-white border shadow-sm px-3 py-2" @click="copyShareLink">
+            <i class="bi bi-share me-1 text-primary"></i> Share Link
+          </button>
+        </div>
+      </div>
+
+      <!-- TAB 1: OVERVIEW & FoM -->
+      <section v-if="activeTab === 'overview'">
+        <div class="row g-3 mb-4">
+          <div class="col-md-6 col-xl-3">
+            <div class="kpi-card d-flex justify-content-between align-items-center">
+              <div>
+                <div class="small text-muted">Core Targets Met</div>
+                <div class="fs-4 fw-bold">{{ targetsMetCount }} / 3</div>
+                <div class="text-success small">>=25kg · >=300s · <=100ug</div>
+              </div>
+              <div class="kpi-icon bg-primary-subtle text-primary"><i class="bi bi-bullseye"></i></div>
+            </div>
+          </div>
+          <div class="col-md-6 col-xl-3">
+            <div class="kpi-card d-flex justify-content-between align-items-center">
+              <div>
+                <div class="small text-muted">WBS Completion</div>
+                <div class="fs-4 fw-bold">{{ avgWbsProgress }}%</div>
+                <div class="text-muted small">{{ wbs.length }} engineering packages</div>
+              </div>
+              <div class="kpi-icon bg-info-subtle text-info"><i class="bi bi-diagram-3"></i></div>
+            </div>
+          </div>
+          <div class="col-md-6 col-xl-3">
+            <div class="kpi-card d-flex justify-content-between align-items-center">
+              <div>
+                <div class="small text-muted">Open Team Tasks</div>
+                <div class="fs-4 fw-bold">{{ openTasksCount }}</div>
+                <div class="text-muted small">{{ tasks.length }} total tasks</div>
+              </div>
+              <div class="kpi-icon bg-warning-subtle text-warning"><i class="bi bi-kanban"></i></div>
+            </div>
+          </div>
+          <div class="col-md-6 col-xl-3">
+            <div class="kpi-card d-flex justify-content-between align-items-center">
+              <div>
+                <div class="small text-muted">Compliance Matrix</div>
+                <div class="fs-4 fw-bold">{{ verifiedCount }} / {{ checklist.length }}</div>
+                <div class="text-muted small">Section 6 sign-offs</div>
+              </div>
+              <div class="kpi-icon bg-success-subtle text-success"><i class="bi bi-check2-square"></i></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="row g-4">
+          <!-- FoM Calculator -->
+          <div class="col-lg-7">
+            <div class="surface-card p-4 h-100">
+              <div class="d-flex justify-content-between align-items-start mb-3">
+                <div>
+                  <h5 class="fw-bold mb-1">Figure of Merit (FoM) Tracker</h5>
+                  <p class="small text-muted mb-0">Live NACDeC-X baseline optimization calculator</p>
+                </div>
+                <div class="text-end">
+                  <span class="small text-muted d-block">Live FoM Score</span>
+                  <span class="fs-3 fw-bold text-primary">{{ liveFomScore }}</span>
+                </div>
+              </div>
+
+              <div class="formula-box small mb-3">
+                <strong>FoM</strong> = (T<sub>&mu;g</sub> &times; m<sub>payload</sub>) / (log<sub>10</sub>(a<sub>residual</sub>) &times; M<sub>Dry</sub> &times; C<sub>complexity</sub>)
+                &nbsp;·&nbsp; Current <strong>C<sub>complexity</sub> = {{ liveComplexity }}</strong>
+              </div>
+
+              <div class="row g-3">
+                <div class="col-sm-6">
+                  <label class="form-label small fw-semibold">Microgravity Duration T<sub>&mu;g</sub> (s)</label>
+                  <input type="number" step="1" class="form-control form-control-sm" v-model.number="fom.t_ug">
+                  <small :class="fom.t_ug >= 300 ? 'text-success' : 'text-danger'">Target: &ge; 300 s (5 min)</small>
+                </div>
+                <div class="col-sm-6">
+                  <label class="form-label small fw-semibold">Payload Mass m<sub>payload</sub> (kg)</label>
+                  <input type="number" step="0.5" class="form-control form-control-sm" v-model.number="fom.m_payload">
+                  <small :class="fom.m_payload >= 25 ? 'text-success' : 'text-danger'">Target: &ge; 25 kg (Customer only)</small>
+                </div>
+                <div class="col-sm-6">
+                  <label class="form-label small fw-semibold">Peak Residual Accel a<sub>residual</sub> (&mu;g)</label>
+                  <input type="number" step="1" class="form-control form-control-sm" v-model.number="fom.a_residual">
+                  <small class="text-muted">Minimize (10<sup>-4</sup>g = 100 &mu;g)</small>
+                </div>
+                <div class="col-sm-6">
+                  <label class="form-label small fw-semibold">Vehicle Dry Mass M<sub>Dry</sub> (kg)</label>
+                  <input type="number" step="1" class="form-control form-control-sm" v-model.number="fom.m_dry">
+                  <small class="text-muted">Minimize via composites &amp; mass fraction</small>
+                </div>
+                <div class="col-sm-4">
+                  <label class="form-label small fw-semibold">Stages</label>
+                  <select class="form-select form-select-sm" v-model.number="fom.stages">
+                    <option :value="1">Single-Stage (1.0)</option>
+                    <option :value="2">Two-Stage (1.3)</option>
+                  </select>
+                </div>
+                <div class="col-sm-4">
+                  <label class="form-label small fw-semibold">Launch Site</label>
+                  <select class="form-select form-select-sm" v-model="fom.launch_site">
+                    <option>SDSC SHAR</option>
+                    <option>TERLS</option>
+                    <option>SLC</option>
+                    <option>Mobile Launcher (TEL)</option>
+                  </select>
+                </div>
+                <div class="col-sm-4 d-flex align-items-end">
+                  <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="rcsCheck" v-model="fom.has_rcs">
+                    <label class="form-check-label small" for="rcsCheck">Active RCS (+0.2)</label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="d-flex justify-content-between align-items-center mt-4 pt-3 border-top">
+                <small class="text-muted">Last updated by {{ fom.updated_by }}</small>
+                <button class="btn btn-primary btn-sm px-3" @click="saveFom">
+                  <i class="bi bi-save me-1"></i> Save Baseline
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Next Milestone, Next Meeting, Team Load -->
+          <div class="col-lg-5 d-flex flex-column gap-3">
+            <div class="surface-card p-3" v-if="nextMilestone">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="badge bg-primary-subtle text-primary">{{ nextMilestone.phase }}</span>
+                <small class="text-muted fw-semibold">{{ nextMilestone.target_date }}</small>
+              </div>
+              <h6 class="fw-bold mb-1">Next Milestone: {{ nextMilestone.title }}</h6>
+              <p class="small text-muted mb-2">{{ nextMilestone.notes }}</p>
+              <button class="btn btn-sm btn-outline-primary" @click="setTab('schedule')">View full timeline</button>
+            </div>
+
+            <div class="surface-card p-3" v-if="nextMeeting">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="badge bg-info-subtle text-info">Upcoming Sync</span>
+                <small class="text-muted fw-semibold">{{ nextMeeting.meeting_date }}</small>
+              </div>
+              <h6 class="fw-bold mb-1">{{ nextMeeting.title }}</h6>
+              <p class="small text-muted mb-2" style="white-space:pre-line">{{ nextMeeting.agenda }}</p>
+              <button class="btn btn-sm btn-outline-secondary" @click="setTab('schedule')">Manage meetings</button>
+            </div>
+
+            <div class="surface-card p-3">
+              <h6 class="fw-bold mb-2">Team Workload</h6>
+              <div v-for="m in members" :key="m.id" class="d-flex align-items-center justify-content-between py-1">
+                <div class="d-flex align-items-center gap-2">
+                  <span class="avatar-circle avatar-sm" :style="{ background: m.color }">{{ initial(m.name) }}</span>
+                  <div>
+                    <div class="small fw-semibold">{{ m.name }}</div>
+                    <div class="text-muted" style="font-size:11px">{{ m.role_title }}</div>
+                  </div>
+                </div>
+                <span class="badge bg-light text-dark border">{{ memberTaskCount(m.id) }} open</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: COMPETITION SECTIONS & WBS -->
+      <section v-if="activeTab === 'sections'">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <div class="d-flex flex-wrap gap-2">
+            <button v-for="st in ['All', 'MTR', 'FDR', 'Range Safety', 'Extensions']" :key="st"
+                    class="filter-pill" :class="{ active: wbsStageFilter === st }" @click="wbsStageFilter = st">
+              {{ st }}
+            </button>
+          </div>
+          <div class="d-flex gap-2">
+            <input class="form-control form-control-sm" style="width:220px" v-model="wbsSearch" placeholder="Search WBS code or title...">
+            <button class="btn btn-primary btn-sm" @click="openModal('wbs')">
+              <i class="bi bi-plus-lg me-1"></i> Add WBS
+            </button>
+          </div>
+        </div>
+
+        <div class="row g-3">
+          <div class="col-md-6 col-xl-4" v-for="item in filteredWbs" :key="item.id">
+            <div class="surface-card p-3 h-100 d-flex flex-column justify-content-between">
+              <div>
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-dark">{{ item.code }}</span>
+                    <span class="badge bg-primary-subtle text-primary">{{ item.stage }}</span>
+                  </div>
+                  <button class="btn btn-sm btn-light py-0 px-2" @click="openModal('wbs', item)">
+                    <i class="bi bi-pencil"></i>
+                  </button>
+                </div>
+                <h6 class="fw-bold mb-1">{{ item.title }}</h6>
+                <div class="small text-primary fw-medium mb-2">{{ item.subsystem }}</div>
+                <p class="small text-muted mb-2">{{ item.description }}</p>
+                <div v-if="item.deliverables" class="bg-light rounded-3 p-2 small mb-2">
+                  <strong>Deliverables:</strong> {{ item.deliverables }}
+                </div>
+                <div v-if="item.depends_on" class="small text-muted mb-2">
+                  <i class="bi bi-link-45deg"></i> Depends on: <strong>{{ item.depends_on }}</strong>
+                </div>
+              </div>
+
+              <div class="pt-2 border-top">
+                <div class="d-flex justify-content-between align-items-center small mb-1">
+                  <span class="text-muted">Progress</span>
+                  <span class="fw-semibold">{{ item.progress }}%</span>
+                </div>
+                <div class="progress mb-2" style="height:6px">
+                  <div class="progress-bar" :style="{ width: item.progress + '%' }"></div>
+                </div>
+                <div class="d-flex justify-content-between align-items-center">
+                  <div class="d-flex align-items-center gap-2">
+                    <span class="avatar-circle avatar-sm" :style="{ background: memberColor(item.owner_id) }">{{ initial(item.owner_name) }}</span>
+                    <small class="fw-medium">{{ item.owner_name || 'Unassigned' }}</small>
+                  </div>
+                  <select class="form-select form-select-sm w-auto" :value="item.status" @change="updateWbsStatus(item, $event.target.value)">
+                    <option value="todo">To Do</option>
+                    <option value="doing">In Progress</option>
+                    <option value="review">In Review</option>
+                    <option value="done">Done</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: QUICK LOOKUPS & COMPLIANCE -->
+      <section v-if="activeTab === 'lookups'">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <div class="d-flex flex-wrap gap-2">
+            <button v-for="cat in lookupCategories" :key="cat"
+                    class="filter-pill" :class="{ active: lookupCatFilter === cat }" @click="lookupCatFilter = cat">
+              {{ cat }}
+            </button>
+          </div>
+          <button class="btn btn-primary btn-sm" @click="openModal('lookup')">
+            <i class="bi bi-plus-lg me-1"></i> Add Lookup
+          </button>
+        </div>
+
+        <div class="row g-3 mb-4">
+          <div class="col-md-6 col-lg-4" v-for="l in filteredLookups" :key="l.id">
+            <div class="surface-card p-3 h-100">
+              <div class="d-flex justify-content-between align-items-start mb-1">
+                <span class="small text-muted fw-semibold">{{ l.category }}</span>
+                <button class="btn btn-sm btn-light py-0 px-2" @click="openModal('lookup', l)">
+                  <i class="bi bi-pencil"></i>
+                </button>
+              </div>
+              <h6 class="fw-bold mb-1">{{ l.title }}</h6>
+              <span class="badge mb-2" :class="`bg-${l.badge_type}-subtle text-${l.badge_type}`">{{ l.value }}</span>
+              <p class="small text-muted mb-0">{{ l.details }}</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 6 Verification & Compliance Matrix -->
+        <div class="surface-card p-4">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+              <h5 class="fw-bold mb-0">Team Verification &amp; Compliance Matrix</h5>
+              <small class="text-muted">Section 6 sign-off tracker before MTR / FDR submission</small>
+            </div>
+            <button class="btn btn-sm btn-outline-primary" @click="openModal('checklist')">
+              <i class="bi bi-plus-lg me-1"></i> Add Check
+            </button>
+          </div>
+          <div class="table-responsive">
+            <table class="table align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th style="width:48px">Done</th>
+                  <th>Sub-System / Task</th>
+                  <th>Core Deliverable Target</th>
+                  <th>Verified By</th>
+                  <th style="width:70px"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="c in checklist" :key="c.id">
+                  <td>
+                    <input type="checkbox" class="form-check-input" :checked="c.verified" @change="toggleChecklist(c)">
+                  </td>
+                  <td class="fw-semibold">{{ c.subsystem }}</td>
+                  <td :class="{ 'text-decoration-line-through text-muted': c.verified }">{{ c.deliverable }}</td>
+                  <td>
+                    <span v-if="c.verified" class="badge bg-success-subtle text-success">{{ c.verified_by || 'Verified' }}</span>
+                    <span v-else class="badge bg-secondary-subtle text-secondary">Open</span>
+                  </td>
+                  <td class="text-end">
+                    <button class="btn btn-sm btn-light py-0 px-2" @click="openModal('checklist', c)">
+                      <i class="bi bi-pencil"></i>
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: TEAM ASSIGNMENTS & TASKS -->
+      <section v-if="activeTab === 'assignments'">
+        <!-- Team Roster Strip -->
+        <div class="row g-2 mb-3">
+          <div class="col-6 col-md-4 col-xl" v-for="m in members" :key="m.id">
+            <div class="surface-card p-3 h-100" :style="String(taskMemberFilter) === String(m.id) ? 'border-color:#2563EB;background:#EFF6FF' : ''">
+              <div class="d-flex justify-content-between align-items-start">
+                <div class="d-flex align-items-center gap-2" style="cursor:pointer" @click="taskMemberFilter = String(taskMemberFilter) === String(m.id) ? 'All' : m.id">
+                  <span class="avatar-circle avatar-sm" :style="{ background: m.color }">{{ initial(m.name) }}</span>
+                  <div>
+                    <div class="fw-bold small">{{ m.name }}</div>
+                    <div class="text-muted" style="font-size:11px">{{ memberTaskCount(m.id) }} open tasks</div>
+                  </div>
+                </div>
+                <button class="btn btn-sm btn-light py-0 px-1" @click="openModal('member', m)" title="Edit role">
+                  <i class="bi bi-gear" style="font-size:12px"></i>
+                </button>
+              </div>
+              <div class="small text-muted mt-2" style="font-size:11px">{{ m.role_title }}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <div class="d-flex align-items-center gap-2">
+            <select class="form-select form-select-sm w-auto" v-model="taskMemberFilter">
+              <option value="All">All Team Members</option>
+              <option v-for="m in members" :key="m.id" :value="m.id">{{ m.name }}</option>
+            </select>
+            <div class="btn-group btn-group-sm">
+              <button class="btn" :class="taskViewMode==='kanban' ? 'btn-primary' : 'btn-outline-secondary'" @click="taskViewMode='kanban'">Kanban</button>
+              <button class="btn" :class="taskViewMode==='table' ? 'btn-primary' : 'btn-outline-secondary'" @click="taskViewMode='table'">Table</button>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-sm" @click="openModal('task')">
+            <i class="bi bi-plus-lg me-1"></i> New Task
+          </button>
+        </div>
+
+        <!-- Kanban View -->
+        <div v-if="taskViewMode === 'kanban'" class="row g-3">
+          <div class="col-md-6 col-xl-3" v-for="col in [{k:'todo',l:'To Do'},{k:'doing',l:'In Progress'},{k:'review',l:'In Review'},{k:'done',l:'Done'}]" :key="col.k">
+            <div class="kanban-col">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="fw-bold small text-uppercase text-muted">{{ col.l }}</span>
+                <span class="badge bg-white text-dark border">{{ filteredTasks.filter(t => t.status === col.k).length }}</span>
+              </div>
+              <div class="task-card" v-for="t in filteredTasks.filter(x => x.status === col.k)" :key="t.id">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                  <div class="d-flex gap-1">
+                    <span v-if="t.wbs_code" class="badge bg-dark">{{ t.wbs_code }}</span>
+                    <span class="badge" :class="t.priority==='critical'?'bg-danger':t.priority==='high'?'bg-warning text-dark':'bg-light text-dark border'">{{ t.priority }}</span>
+                  </div>
+                  <button class="btn btn-sm btn-light py-0 px-1" @click="openModal('task', t)"><i class="bi bi-pencil"></i></button>
+                </div>
+                <div class="fw-semibold small mb-1">{{ t.title }}</div>
+                <div class="text-muted mb-2" style="font-size:12px">{{ t.subsystem }} · Due {{ t.due_date || 'TBD' }}</div>
+                <div class="d-flex justify-content-between align-items-center pt-2 border-top">
+                  <div class="d-flex align-items-center gap-1">
+                    <span class="avatar-circle avatar-sm" :style="{ background: memberColor(t.assignee_id) }">{{ initial(t.assignee_name) }}</span>
+                    <small>{{ t.assignee_name || 'Unassigned' }}</small>
+                  </div>
+                  <select class="form-select form-select-sm w-auto py-0" style="font-size:11px" :value="t.status" @change="updateTaskStatus(t, $event.target.value)">
+                    <option value="todo">To Do</option>
+                    <option value="doing">In Progress</option>
+                    <option value="review">In Review</option>
+                    <option value="done">Done</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Table View -->
+        <div v-else class="surface-card p-3 table-responsive">
+          <table class="table align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Task</th>
+                <th>WBS</th>
+                <th>Subsystem</th>
+                <th>Assignee</th>
+                <th>Priority</th>
+                <th>Status</th>
+                <th>Due</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="t in filteredTasks" :key="t.id">
+                <td class="fw-semibold">{{ t.title }}</td>
+                <td><span v-if="t.wbs_code" class="badge bg-dark">{{ t.wbs_code }}</span></td>
+                <td class="small">{{ t.subsystem }}</td>
+                <td class="small">{{ t.assignee_name || 'Unassigned' }}</td>
+                <td><span class="badge bg-light text-dark border">{{ t.priority }}</span></td>
+                <td>
+                  <select class="form-select form-select-sm w-auto" :value="t.status" @change="updateTaskStatus(t, $event.target.value)">
+                    <option value="todo">To Do</option>
+                    <option value="doing">In Progress</option>
+                    <option value="review">In Review</option>
+                    <option value="done">Done</option>
+                  </select>
+                </td>
+                <td class="small">{{ t.due_date || '—' }}</td>
+                <td class="text-end"><button class="btn btn-sm btn-light" @click="openModal('task', t)"><i class="bi bi-pencil"></i></button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 4.5: TEAM ROLES -->
+      <section v-if="activeTab === 'roles'">
+        <div class="surface-card p-3 mb-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <div>
+            <h5 class="fw-bold mb-0">Team Roles &amp; Subsystem Ownership</h5>
+            <small class="text-muted">Edit any member's role title, color, or assigned engineering subsystems anytime.</small>
+          </div>
+          <span class="badge bg-primary-subtle text-primary px-3 py-2 rounded-pill">5 Active Members</span>
+        </div>
+
+        <div class="row g-3">
+          <div class="col-md-6 col-xl-4" v-for="m in members" :key="m.id">
+            <div class="surface-card p-4 h-100 d-flex flex-column justify-content-between">
+              <div>
+                <div class="d-flex align-items-center justify-content-between mb-3">
+                  <div class="d-flex align-items-center gap-3">
+                    <span class="avatar-circle" :style="{ background: m.color }">{{ initial(m.name) }}</span>
+                    <div>
+                      <h5 class="fw-bold mb-0">{{ m.name }}</h5>
+                      <small class="text-muted">{{ memberWbsCount(m.id) }} WBS · {{ memberTaskCount(m.id) }} open tasks</small>
+                    </div>
+                  </div>
+                  <input type="color" class="form-control form-control-color" v-model="m.color" @change="saveMemberRole(m)" title="Badge color">
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label small fw-semibold mb-1">Role Title</label>
+                  <div class="input-group input-group-sm">
+                    <input class="form-control" v-model="m.role_title" @change="saveMemberRole(m)" placeholder="e.g. Propulsion Lead">
+                    <button class="btn btn-outline-primary" type="button" @click="saveMemberRole(m)">Save</button>
+                  </div>
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label small fw-semibold mb-1">Subsystems (click to toggle)</label>
+                  <div class="d-flex flex-wrap gap-1">
+                    <button type="button" v-for="sub in SUBSYSTEM_OPTIONS" :key="sub"
+                            class="filter-pill py-1 px-2" style="font-size:11px"
+                            :class="{ active: memberSubsystems(m).some(s => s.toLowerCase() === sub.toLowerCase()) }"
+                            @click="toggleMemberSubsystem(m, sub)">
+                      {{ sub }}
+                    </button>
+                  </div>
+                </div>
+
+                <div class="mb-2">
+                  <label class="form-label small fw-semibold mb-1">Custom Subsystems / Notes</label>
+                  <input class="form-control form-control-sm" v-model="m.subsystems" @change="saveMemberRole(m)" placeholder="Comma-separated subsystems">
+                </div>
+              </div>
+
+              <div class="pt-2 border-top d-flex justify-content-between align-items-center small text-muted">
+                <span>Assigned: {{ memberSubsystems(m).length }} areas</span>
+                <button class="btn btn-sm btn-link p-0 text-decoration-none" @click="taskMemberFilter = m.id; setTab('assignments')">
+                  View tasks <i class="bi bi-arrow-right"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: SCHEDULE, MILESTONES & MEETINGS -->
+      <section v-if="activeTab === 'schedule'">
+        <div class="row g-4">
+          <div class="col-lg-6">
+            <div class="surface-card p-4 h-100">
+              <div class="d-flex justify-content-between align-items-center mb-3">
+                <div>
+                  <h5 class="fw-bold mb-0">NACDeC-X Timeline &amp; Milestones</h5>
+                  <small class="text-muted">Official competition gates &amp; internal checkpoints</small>
+                </div>
+                <button class="btn btn-sm btn-primary" @click="openModal('milestone')">
+                  <i class="bi bi-plus-lg me-1"></i> Add
+                </button>
+              </div>
+              <div class="timeline-list">
+                <div class="timeline-item" v-for="ms in milestones" :key="ms.id">
+                  <span class="timeline-dot" :class="ms.status"></span>
+                  <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                      <span class="badge bg-light text-dark border me-1">{{ ms.phase }}</span>
+                      <small class="text-muted fw-semibold">{{ ms.target_date }}</small>
+                      <div class="fw-bold mt-1">{{ ms.title }}</div>
+                      <p class="small text-muted mb-1">{{ ms.notes }}</p>
+                    </div>
+                    <div class="d-flex gap-1">
+                      <button class="btn btn-sm btn-outline-secondary py-0 px-2" @click="toggleMilestoneStatus(ms)">{{ ms.status }}</button>
+                      <button class="btn btn-sm btn-light py-0 px-2" @click="openModal('milestone', ms)"><i class="bi bi-pencil"></i></button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-lg-6">
+            <div class="surface-card p-4 h-100">
+              <div class="d-flex justify-content-between align-items-center mb-3">
+                <div>
+                  <h5 class="fw-bold mb-0">Team Meetings &amp; Syncs</h5>
+                  <small class="text-muted">Agendas, action items, and review calls</small>
+                </div>
+                <button class="btn btn-sm btn-primary" @click="openModal('meeting')">
+                  <i class="bi bi-plus-lg me-1"></i> Schedule
+                </button>
+              </div>
+              <div class="d-flex flex-column gap-3">
+                <div class="border rounded-4 p-3" v-for="mt in meetings" :key="mt.id">
+                  <div class="d-flex justify-content-between align-items-start mb-1">
+                    <div>
+                      <span class="badge mb-1" :class="mt.status==='completed' ? 'bg-success-subtle text-success' : 'bg-primary-subtle text-primary'">{{ mt.meeting_date }}</span>
+                      <h6 class="fw-bold mb-0">{{ mt.title }}</h6>
+                    </div>
+                    <div class="d-flex gap-1">
+                      <button class="btn btn-sm btn-outline-secondary py-0 px-2" @click="toggleMeetingStatus(mt)">{{ mt.status }}</button>
+                      <button class="btn btn-sm btn-light py-0 px-2" @click="openModal('meeting', mt)"><i class="bi bi-pencil"></i></button>
+                    </div>
+                  </div>
+                  <div class="small text-muted mb-2"><i class="bi bi-people me-1"></i>{{ mt.attendees }}</div>
+                  <div v-if="mt.agenda" class="bg-light rounded-3 p-2 small mb-2" style="white-space:pre-line">
+                    <strong>Agenda:</strong><br>{{ mt.agenda }}
+                  </div>
+                  <div v-if="mt.notes" class="small text-muted mb-2"><strong>Notes:</strong> {{ mt.notes }}</div>
+                  <a v-if="mt.meet_link" :href="mt.meet_link" target="_blank" class="btn btn-sm btn-outline-primary">
+                    <i class="bi bi-camera-video me-1"></i> Join Link
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Unified Edit / Create Modal -->
+  <div v-if="modal.type" class="gate-backdrop" @click.self="closeModal">
+    <div class="gate-card" style="max-width:520px;max-height:90vh;overflow-y:auto">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="fw-bold mb-0 text-capitalize">{{ modal.isNew ? 'Add' : 'Edit' }} {{ modal.type }}</h5>
+        <button class="btn-close" @click="closeModal"></button>
+      </div>
+
+      <form @submit.prevent="saveModal" class="d-flex flex-column gap-2">
+        <!-- WBS Form -->
+        <template v-if="modal.type === 'wbs'">
+          <div class="row g-2">
+            <div class="col-4"><label class="form-label small mb-0">Code</label><input class="form-control form-control-sm" v-model="modal.data.code" required></div>
+            <div class="col-4"><label class="form-label small mb-0">Stage</label>
+              <select class="form-select form-select-sm" v-model="modal.data.stage">
+                <option>MTR</option><option>FDR</option><option>Range Safety</option><option>Extensions</option>
+              </select>
+            </div>
+            <div class="col-4"><label class="form-label small mb-0">Progress %</label><input type="number" min="0" max="100" class="form-control form-control-sm" v-model.number="modal.data.progress"></div>
+          </div>
+          <div><label class="form-label small mb-0">Title</label><input class="form-control form-control-sm" v-model="modal.data.title" required></div>
+          <div class="row g-2">
+            <div class="col-6"><label class="form-label small mb-0">Subsystem</label><input class="form-control form-control-sm" v-model="modal.data.subsystem"></div>
+            <div class="col-6"><label class="form-label small mb-0">Owner</label>
+              <select class="form-select form-select-sm" v-model="modal.data.owner_id">
+                <option :value="null">Unassigned</option>
+                <option v-for="m in members" :key="m.id" :value="m.id">{{ m.name }}</option>
+              </select>
+            </div>
+          </div>
+          <div><label class="form-label small mb-0">Description</label><textarea class="form-control form-control-sm" rows="2" v-model="modal.data.description"></textarea></div>
+          <div><label class="form-label small mb-0">Deliverables</label><textarea class="form-control form-control-sm" rows="2" v-model="modal.data.deliverables"></textarea></div>
+          <div class="row g-2">
+            <div class="col-6"><label class="form-label small mb-0">Depends On (codes)</label><input class="form-control form-control-sm" v-model="modal.data.depends_on" placeholder="e.g. M-2, M-3"></div>
+            <div class="col-6"><label class="form-label small mb-0">Due Date</label><input type="date" class="form-control form-control-sm" v-model="modal.data.due_date"></div>
+          </div>
+        </template>
+
+        <!-- Lookup Form -->
+        <template v-if="modal.type === 'lookup'">
+          <div><label class="form-label small mb-0">Category</label><input class="form-control form-control-sm" v-model="modal.data.category" required></div>
+          <div><label class="form-label small mb-0">Title</label><input class="form-control form-control-sm" v-model="modal.data.title" required></div>
+          <div class="row g-2">
+            <div class="col-7"><label class="form-label small mb-0">Value / Target</label><input class="form-control form-control-sm" v-model="modal.data.value"></div>
+            <div class="col-5"><label class="form-label small mb-0">Badge Style</label>
+              <select class="form-select form-select-sm" v-model="modal.data.badge_type">
+                <option value="primary">primary</option><option value="success">success</option><option value="warning">warning</option><option value="info">info</option><option value="secondary">secondary</option>
+              </select>
+            </div>
+          </div>
+          <div><label class="form-label small mb-0">Details</label><textarea class="form-control form-control-sm" rows="3" v-model="modal.data.details"></textarea></div>
+        </template>
+
+        <!-- Checklist Form -->
+        <template v-if="modal.type === 'checklist'">
+          <div><label class="form-label small mb-0">Sub-System / Task</label><input class="form-control form-control-sm" v-model="modal.data.subsystem" required></div>
+          <div><label class="form-label small mb-0">Core Deliverable Target</label><textarea class="form-control form-control-sm" rows="2" v-model="modal.data.deliverable" required></textarea></div>
+          <div><label class="form-label small mb-0">Notes</label><textarea class="form-control form-control-sm" rows="2" v-model="modal.data.notes"></textarea></div>
+        </template>
+
+        <!-- Task Form -->
+        <template v-if="modal.type === 'task'">
+          <div><label class="form-label small mb-0">Task Title</label><input class="form-control form-control-sm" v-model="modal.data.title" required></div>
+          <div class="row g-2">
+            <div class="col-6"><label class="form-label small mb-0">Assignee</label>
+              <select class="form-select form-select-sm" v-model="modal.data.assignee_id">
+                <option :value="null">Unassigned</option>
+                <option v-for="m in members" :key="m.id" :value="m.id">{{ m.name }}</option>
+              </select>
+            </div>
+            <div class="col-6"><label class="form-label small mb-0">WBS Code</label><input class="form-control form-control-sm" v-model="modal.data.wbs_code" placeholder="e.g. M-2"></div>
+          </div>
+          <div class="row g-2">
+            <div class="col-4"><label class="form-label small mb-0">Priority</label>
+              <select class="form-select form-select-sm" v-model="modal.data.priority">
+                <option>low</option><option>medium</option><option>high</option><option>critical</option>
+              </select>
+            </div>
+            <div class="col-4"><label class="form-label small mb-0">Subsystem</label><input class="form-control form-control-sm" v-model="modal.data.subsystem"></div>
+            <div class="col-4"><label class="form-label small mb-0">Due Date</label><input type="date" class="form-control form-control-sm" v-model="modal.data.due_date"></div>
+          </div>
+          <div><label class="form-label small mb-0">Description</label><textarea class="form-control form-control-sm" rows="2" v-model="modal.data.description"></textarea></div>
+        </template>
+
+        <!-- Milestone Form -->
+        <template v-if="modal.type === 'milestone'">
+          <div class="row g-2">
+            <div class="col-6"><label class="form-label small mb-0">Phase</label><input class="form-control form-control-sm" v-model="modal.data.phase" required></div>
+            <div class="col-6"><label class="form-label small mb-0">Target Date</label><input type="date" class="form-control form-control-sm" v-model="modal.data.target_date" required></div>
+          </div>
+          <div><label class="form-label small mb-0">Title</label><input class="form-control form-control-sm" v-model="modal.data.title" required></div>
+          <div><label class="form-label small mb-0">Notes</label><textarea class="form-control form-control-sm" rows="2" v-model="modal.data.notes"></textarea></div>
+        </template>
+
+        <!-- Meeting Form -->
+        <template v-if="modal.type === 'meeting'">
+          <div><label class="form-label small mb-0">Meeting Title</label><input class="form-control form-control-sm" v-model="modal.data.title" required></div>
+          <div class="row g-2">
+            <div class="col-6"><label class="form-label small mb-0">Date &amp; Time</label><input class="form-control form-control-sm" v-model="modal.data.meeting_date" placeholder="2027-01-10 19:00" required></div>
+            <div class="col-6"><label class="form-label small mb-0">Meeting Link</label><input class="form-control form-control-sm" v-model="modal.data.meet_link" placeholder="https://meet.google.com/..."></div>
+          </div>
+          <div><label class="form-label small mb-0">Attendees</label><input class="form-control form-control-sm" v-model="modal.data.attendees"></div>
+          <div><label class="form-label small mb-0">Agenda</label><textarea class="form-control form-control-sm" rows="3" v-model="modal.data.agenda"></textarea></div>
+          <div><label class="form-label small mb-0">Notes / Minutes</label><textarea class="form-control form-control-sm" rows="2" v-model="modal.data.notes"></textarea></div>
+        </template>
+
+        <!-- Member Role Form -->
+        <template v-if="modal.type === 'member'">
+          <div><label class="form-label small mb-0">Member</label><input class="form-control form-control-sm" :value="modal.data.name" disabled></div>
+          <div><label class="form-label small mb-0">Role Title</label><input class="form-control form-control-sm" v-model="modal.data.role_title" required></div>
+          <div><label class="form-label small mb-0">Subsystems</label><input class="form-control form-control-sm" v-model="modal.data.subsystems"></div>
+          <div><label class="form-label small mb-0">Badge Color</label><input type="color" class="form-control form-control-color" v-model="modal.data.color"></div>
+        </template>
+
+        <div class="d-flex justify-content-between mt-3 pt-2 border-top">
+          <button v-if="!modal.isNew && modal.type !== 'member'" type="button" class="btn btn-sm btn-outline-danger" @click="deleteModalItem">Delete</button>
+          <span v-else></span>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-sm btn-light" @click="closeModal">Cancel</button>
+            <button type="submit" class="btn btn-sm btn-primary px-3">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div v-if="toastMsg" class="toast-float">{{ toastMsg }}</div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/vue@3.4.27/dist/vue.global.prod.js"></script>
-<script>
-const { createApp } = Vue;
-const NW = 190, NH = 46;
-
-async function api(method, url, body) {
-  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' },
-                                 body: body ? JSON.stringify(body) : undefined });
-  if (!res.ok) { alert((await res.json().catch(() => ({}))).error || 'Request failed'); throw new Error(url); }
-  return res.status === 204 ? null : res.json();
-}
-
-createApp({
-  data() {
-    return {
-      NW, NH,
-      tabs: [{key:'sections',label:'Competition Sections'},{key:'lookups',label:'Quick Lookups'},{key:'assignments',label:'Team Assignments'}],
-      tab: 'sections', nodes: [], links: [], members: [], depts: [],
-      me: JSON.parse(localStorage.getItem('sarm_me') || 'null'), nameInput: '',
-      selId: null, linkFrom: null, drag: null, teamOpen: false, newDept: '', copied: false,
-    };
-  },
-  computed: {
-    byId() { return Object.fromEntries(this.nodes.map(n => [n.id, n])); },
-    children() { return this.nodes.filter(n => n.parent_id && this.byId[n.parent_id]); },
-    selected() { return this.byId[this.selId] || null; },
-    selLinks() { return this.links.filter(l => l.source_id === this.selId || l.target_id === this.selId); },
-    W() { return Math.max(1200, ...this.nodes.map(n => n.x + NW + 80)); },
-    H() { return Math.max(700, ...this.nodes.map(n => n.y + NH + 80)); },
-    deptById() { return Object.fromEntries(this.depts.map(d => [d.id, d])); },
-  },
-  methods: {
-    cx: n => n.x + NW / 2, cy: n => n.y + NH / 2,
-    short: s => s.length > 26 ? s.slice(0, 25) + '...' : s,
-    stroke(n) { return n.department_id && this.deptById[n.department_id] ? this.deptById[n.department_id].color : '#adb5bd'; },
-    async load() {
-      const [data, members, depts] = await Promise.all([
-        api('GET', '/api/nodes?tab=' + this.tab), api('GET', '/api/members'), api('GET', '/api/departments')]);
-      this.nodes = data.nodes; this.links = data.links; this.members = members; this.depts = depts;
-      if (!this.byId[this.selId]) this.selId = null;
-    },
-    setTab(t) { this.tab = t; this.selId = null; this.linkFrom = null; this.load(); },
-    async enter() {
-      const m = await api('POST', '/api/members', { name: this.nameInput });
-      localStorage.setItem('sarm_me', JSON.stringify(m)); this.me = m; this.load();
-    },
-    async addNode(parent) {
-      const sibs = parent ? this.nodes.filter(n => n.parent_id === parent.id).length : this.nodes.length;
-      const n = await api('POST', '/api/nodes', {
-        tab: this.tab, title: 'New node', color: parent ? parent.color : '#e7f1ff',
-        parent_id: parent ? parent.id : null, department_id: parent ? parent.department_id : null,
-        x: parent ? parent.x + 250 : 60, y: parent ? parent.y + sibs * 64 : 40 + sibs * 64 });
-      this.nodes.push(n); this.selId = n.id; this.teamOpen = false;
-    },
-    async patch(n, keys) {
-      const body = {}; keys.forEach(k => body[k] = n[k]);
-      await api('PATCH', '/api/nodes/' + n.id, body);
-    },
-    async removeNode(n) {
-      if (!confirm('Delete "' + n.title + '"?')) return;
-      await api('DELETE', '/api/nodes/' + n.id); this.selId = null; this.load();
-    },
-    async removeLink(l) { await api('DELETE', '/api/links/' + l.id); this.load(); },
-    async down(e, n) {
-      if (this.linkFrom && this.linkFrom !== n.id) {
-        await api('POST', '/api/links', { source_id: this.linkFrom, target_id: n.id });
-        this.linkFrom = null; return this.load();
-      }
-      this.selId = n.id; this.teamOpen = false;
-      const r = e.currentTarget.ownerSVGElement.getBoundingClientRect();
-      this.drag = { n, dx: e.clientX - r.left - n.x, dy: e.clientY - r.top - n.y, r, moved: false };
-    },
-    move(e) {
-      const d = this.drag; if (!d) return;
-      const x = e.clientX - d.r.left - d.dx, y = e.clientY - d.r.top - d.dy;
-      if (Math.abs(x - d.n.x) + Math.abs(y - d.n.y) > 3) d.moved = true;
-      if (d.moved) { d.n.x = Math.max(0, Math.round(x)); d.n.y = Math.max(0, Math.round(y)); }
-    },
-    async up() {
-      const d = this.drag; this.drag = null;
-      if (d && d.moved) await this.patch(d.n, ['x', 'y']);
-    },
-    async renameMember(m) {
-      const r = await api('PATCH', '/api/members/' + m.id, { name: m.name });
-      if (this.me && this.me.id === m.id) { this.me = { id: m.id, name: r.name }; localStorage.setItem('sarm_me', JSON.stringify(this.me)); }
-    },
-    async toggleDept(m, d) {
-      if (!this.me || m.id !== this.me.id) return;
-      const ids = m.department_ids.includes(d.id) ? m.department_ids.filter(i => i !== d.id) : [...m.department_ids, d.id];
-      m.department_ids = (await api('PUT', `/api/members/${m.id}/departments`, { department_ids: ids })).department_ids;
-    },
-    async addDept() {
-      if (!this.newDept.trim()) return;
-      await api('POST', '/api/departments', { name: this.newDept, color: '#6c757d' });
-      this.newDept = ''; this.load();
-    },
-    copyLink() {
-      navigator.clipboard.writeText(location.href); this.copied = true; setTimeout(() => this.copied = false, 1500);
-    },
-  },
-  async mounted() {
-    window.addEventListener('pointermove', this.move);
-    window.addEventListener('pointerup', this.up);
-    // If saved member was lost (fresh DB), ask for the name again.
-    await this.load();
-    if (this.me && !this.members.some(m => m.id === this.me.id)) { this.me = null; localStorage.removeItem('sarm_me'); }
-    setInterval(() => {
-      const tag = document.activeElement && document.activeElement.tagName;
-      if (!this.drag && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) this.load();
-    }, 10000);
-  },
-}).mount('#app');
-</script>
+<script src="/static/js/app.js"></script>
 </body>
 </html>
